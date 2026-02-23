@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File Protector</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+<style>
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+font-family:'Inter',sans-serif;
+}
+
+body{
+height:100vh;
+display:flex;
+justify-content:center;
+align-items:center;
+background:linear-gradient(180deg,#0f172a,#1e293b);
+color:#fff;
+}
+
+.card{
+width:95%;
+max-width:420px;
+background:#1e293b;
+padding:30px;
+border-radius:25px;
+box-shadow:0 20px 50px rgba(0,0,0,0.5);
+text-align:center;
+}
+
+.icon{
+width:80px;
+height:80px;
+margin:0 auto 20px;
+display:flex;
+align-items:center;
+justify-content:center;
+}
+
+.icon img{
+width:60px;
+height:60px;
+object-fit:contain;
+}
+
+h1{
+font-size:28px;
+font-weight:700;
+margin-bottom:10px;
+}
+
+.subtitle{
+color:#94a3b8;
+margin-bottom:30px;
+}
+
+.label{
+margin-top:20px;
+margin-bottom:15px;
+font-weight:600;
+text-align:center;
+}
+
+.upload-box{
+border:1px dashed #475569;
+padding:17px;
+border-radius:20px;
+cursor:pointer;
+color:#94a3b8;
+display:flex;
+justify-content:center;
+align-items:center;
+}
+
+.upload-box:hover{
+background:#334155;
+}
+
+input[type="file"]{
+display:none;
+}
+
+.password-box{
+position:relative;
+margin-top:10px;
+}
+
+.password-box input{
+width:100%;
+padding:14px;
+border-radius:12px;
+border:none;
+background:#334155;
+color:#fff;
+font-size:15px;
+text-align:center;
+}
+
+.eye{
+position:absolute;
+right:15px;
+top:50%;
+transform:translateY(-50%);
+cursor:pointer;
+color:#94a3b8;
+}
+
+button{
+width:100%;
+padding:14px;
+margin-top:15px;
+border:none;
+border-radius:15px;
+font-size:16px;
+font-weight:600;
+cursor:pointer;
+transition:0.3s;
+}
+
+.encrypt{
+background:#2563eb;
+color:#fff;
+}
+
+.decrypt{
+background:#16a34a;
+color:#fff;
+}
+
+button:hover{
+opacity:0.9;
+}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+
+<div class="icon">
+<img src="https://i.supaimg.com/c9fea912-0d3f-4e2e-a7b8-cd7c28700e0c/48238de1-b542-4783-89e6-77cf533866f1.png" alt="lock icon">
+</div>
+
+<h1>DIDAR File Pro</h1>
+<div class="subtitle">Lock your files easily.</div>
+
+<div class="label">1. Select Your File</div>
+
+<label class="upload-box">
+Click to upload file
+<input type="file" id="fileInput">
+</label>
+
+<div class="label">2. Your Secret Password</div>
+
+<div class="password-box">
+<input type="password" id="password" placeholder="Enter password">
+<span class="eye" onclick="togglePassword()">👁</span>
+</div>
+
+<button class="encrypt" onclick="encryptFile()">Encrypt</button>
+<button class="decrypt" onclick="decryptFile()">Decrypt</button>
+
+</div>
+
+<script>
+function togglePassword(){
+const pass=document.getElementById("password");
+pass.type=pass.type==="password"?"text":"password";
+}
+
+async function getKey(password, salt){
+const enc=new TextEncoder();
+const keyMaterial=await crypto.subtle.importKey(
+"raw",enc.encode(password),{name:"PBKDF2"},false,["deriveKey"]
+);
+return crypto.subtle.deriveKey(
+{name:"PBKDF2",salt:salt,iterations:100000,hash:"SHA-256"},
+keyMaterial,
+{name:"AES-GCM",length:256},
+false,
+["encrypt","decrypt"]
+);
+}
+
+async function encryptFile(){
+const file=fileInput.files[0];
+const password=passwordInput();
+if(!file||!password){alert("File & Password required");return;}
+
+const fileData=await file.arrayBuffer();
+const encoder=new TextEncoder();
+
+const salt=crypto.getRandomValues(new Uint8Array(16));
+const iv=crypto.getRandomValues(new Uint8Array(12));
+const key=await getKey(password,salt);
+
+const encrypted=await crypto.subtle.encrypt(
+{name:"AES-GCM",iv:iv},
+key,
+fileData
+);
+
+const nameBytes=encoder.encode(file.name);
+const nameLength=new Uint8Array([nameBytes.length]);
+
+const blob=new Blob(
+[nameLength,nameBytes,salt,iv,new Uint8Array(encrypted)],
+{type:"application/octet-stream"}
+);
+
+download(blob,file.name+".encrypted");
+alert("Encrypted!");
+}
+
+async function decryptFile(){
+const file=fileInput.files[0];
+const password=passwordInput();
+if(!file||!password){alert("File & Password required");return;}
+
+const data=new Uint8Array(await file.arrayBuffer());
+const decoder=new TextDecoder();
+
+const nameLength=data[0];
+const name=decoder.decode(data.slice(1,1+nameLength));
+
+const saltStart=1+nameLength;
+const salt=data.slice(saltStart,saltStart+16);
+const iv=data.slice(saltStart+16,saltStart+28);
+const encryptedData=data.slice(saltStart+28);
+
+const key=await getKey(password,salt);
+
+try{
+const decrypted=await crypto.subtle.decrypt(
+{name:"AES-GCM",iv:iv},
+key,
+encryptedData
+);
+download(new Blob([decrypted],{type:"application/octet-stream"}),name);
+alert("Decrypted!");
+}catch{
+alert("Wrong Password!");
+}
+}
+
+function download(blob,name){
+const url=URL.createObjectURL(blob);
+const a=document.createElement("a");
+a.href=url;
+a.download=name;
+document.body.appendChild(a);
+a.click();
+document.body.removeChild(a);
+URL.revokeObjectURL(url);
+}
+
+function passwordInput(){
+return document.getElementById("password").value;
+}
+</script>
+
+</body>
+</html>
